@@ -1,7 +1,7 @@
 # lvt.dev — Personal Portfolio
 
 > Portfolio website for **Lluc Vivet Torras** — Computer Engineering Student at Universitat de Lleida.
-> An explorable 3D Japanese lake world built with Three.js.
+> An explorable Japanese lake, modelled in 3D and rendered live like a film.
 
 Live at: https://zpidero.github.io/LvtPortfolio/ (GitHub Pages, from the `gh-pages` branch)
 
@@ -9,31 +9,40 @@ Live at: https://zpidero.github.io/LvtPortfolio/ (GitHub Pages, from the `gh-pag
 
 ## Features
 
-A Japanese-inspired portfolio built as **one continuous 3D world** (Three.js). A single camera flies between places; each page is an overlay on top of it.
+One continuous 3D place. Every page is a location in it, and a camera flies between them.
 
 | Page | Place | How you get there |
 |------|-------|-------------------|
-| Home (湖) | A lake at dusk: stilt house, sakura islands, floating lanterns, falling petals | — |
-| Projects (作品) | Underwater: seabed, seaweed, koi, light shafts | Dive through the surface (scroll ↓) |
-| About (私) | The night sky: moon, stars, clouds, cranes | Rise through the clouds (scroll ↑) |
-| Contact (連絡) | Inside the house, with a kneeling samurai | Shoji doors slide open (or click the house) |
-| Hidden gallery (侍の目) | A 3D world of floating photos, watched by a giant eye | Click the samurai → fly into his eye |
-| Snow Run (雪の道) | A ski mini-game on the volcano | Click the mountain |
+| Home (湖) | A lake at dusk: thatched stilt house, volcano, cherry branch, floating lanterns | |
+| Projects (作品) | Under the lake: mooring posts, koi, light from the surface | Dive through the surface (scroll ↓) |
+| About (私) | Above the clouds, under the moon | Rise through the clouds (scroll ↑) |
+| Contact (連絡) | Inside the house, with a kneeling samurai | Fly in through the glowing paper door (or click the house) |
+| Hidden gallery (侍の目) | Photos floating in front of a giant eye that follows you | Click the samurai |
+| Snow Run (雪の道) | A first-person ski run down the volcano | Click the mountain, from the lake or through the window of the house |
 
-- The lake ripples under the cursor (simulation on the CPU, uploaded as a texture); clicking floats a lantern and makes a koi leap
-- The samurai's head and eyes follow the cursor; he blinks
-- Two samurai duel on the lake: they circle, lunge, clash in a burst of sparks and spring apart (click them to force a clash)
-- Sumi-ink brush cursor (fading stroke, ensō over links, ink splatter on click)
+- The water is live: it mirrors the whole scene and ripples under the cursor and where you click
 - Hash routing (`#projects`, `#about`, `#contact`, `#gallery`, `#ski`): back button and deep links work
 - Scroll / swipe / arrow keys move between places, `Esc` goes back to the lake
-- 2D fallback (canvas water) when WebGL2 isn't available; respects `prefers-reduced-motion`
-- No frameworks, no build step: plain HTML, CSS and ES modules (Three.js from jsDelivr via an import map)
+- A still of the same place shows at once and the live world fades in over it. Without WebGL2 the stills are all you see; `prefers-reduced-motion` replaces the flights with a dissolve
+- Resolution adapts to the graphics card, to hold the frame rate
+- No frameworks, no build step: plain HTML, CSS and ES modules. Three.js comes from a CDN
+
+### How the world is made
+Three.js 0.160 with real geometry and scanned materials. Positions are in metres, with the lake surface at `y = 0`.
+
+- **Light:** the house and the room carry light baked in Blender Cycles (`*-light.webp`), one map for sky and lamps together. Everything else is lit by the same HDR sunset sky
+- **Landscape:** a volcano and valley shaped by simulated erosion, with a forest of scanned firs
+- **Clouds, water, underwater light:** computed in shaders. The lake is a real mirror pass, the cloud sea is ray-marched
+- **Picture:** half-float rendering with bloom, a film-like tone curve (AgX) and grain
+- The home page loads first. On a computer the other places then load quietly in the background; on a phone each one loads when you head for it. The camera waits inside the flight if it is not there yet
+
+Camera positions and the route between places are in `js/world.js` (`POSE`, `ROUTE`).
 
 ### Gallery photos
 Put photos in `assets/gallery/` and list them in `assets/gallery/photos.json` (see `assets/gallery/README.md`).
 
-### 3D models
-`assets/models/scene-models.json` lists the generated models the scene loads (samurai, sakura). Each one replaces a hand-built version, which stays as the fallback. Untextured models are coloured in code by projecting their reference image.
+### Fonts
+The Google Fonts link in `index.html` asks only for the characters the site uses (`text=`). If you add a new Japanese character, add it to that list too.
 
 ---
 
@@ -44,15 +53,22 @@ portfolio/
 ├── index.html
 ├── css/style.css
 ├── js/
-│   ├── main.js          # router, page transitions, cursor, 2D fallback, gallery & ski hookup
-│   ├── scene3d.js       # the 3D world: lake, sky, underwater, house, samurai, camera flights
-│   ├── eyeShader.js     # eye shader shared by the samurai and the gallery's giant eye
-│   ├── gallery3d.js     # the hidden 3D photo gallery
-│   └── skigame.js       # Snow Run mini-game
+│   ├── main.js          # router, scroll / swipe / keys, stills fallback, gallery & ski hookup
+│   ├── world.js         # the lake, house and room, camera flights, picking, quality control
+│   ├── world-kit.js     # shared: loading, air and water haze, baked light, final film pass
+│   ├── world-land.js    # sky dome, volcano and forest (lake and ski run)
+│   ├── world-deep.js    # under the lake: bed, weed, koi, light shafts
+│   ├── world-sky.js     # above the clouds: moon and cloud sea
+│   ├── world-snow.js    # scenery of the ski run: snow, firs, rocks
+│   ├── gallery3d.js     # the hidden photo gallery inside the eye
+│   ├── skigame.js       # Snow Run mini-game
+│   └── scene3d.js, eyeShader.js   # the previous Three.js world, no longer loaded
 ├── assets/
 │   ├── cv/              # CVs (English, Català)
 │   ├── gallery/         # photos + photos.json
-│   ├── models/          # GLB models, textures, scene-models.json
+│   ├── world/           # models (.glb), textures, baked light, terrain and sky data
+│   ├── stills/          # renders of each place, for first paint and for browsers without WebGL2
+│   ├── models/          # models of the previous version, no longer loaded
 │   ├── favicon.svg
 │   └── og-image.jpg     # link preview image
 └── README.md
@@ -62,9 +78,7 @@ portfolio/
 
 ## Run locally
 
-No build step needed — just open `index.html` in your browser.
-
-For a local server with live reload:
+No build step needed, but ES modules need a local server:
 
 ```bash
 # Python
@@ -80,9 +94,10 @@ Then open [http://localhost:3000](http://localhost:3000).
 
 ## Built with
 
-- [Three.js](https://threejs.org) 0.160 — loaded from jsDelivr through an import map (no bundler)
-- [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) — generated samurai and sakura models (GLB, meshopt-compressed)
-- [Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho), [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New) + [Space Mono](https://fonts.google.com/specimen/Space+Mono) — Google Fonts
+- [Three.js](https://threejs.org) 0.160, loaded from jsDelivr through an import map (no bundler)
+- Scanned rocks, pier, firs, tea set, katana, surfaces and skies from [Poly Haven](https://polyhaven.com) (CC0). The house, room, cherry branch and lanterns were modelled in Blender
+- The samurai was sculpted from an AI-generated reference picture ([Krea](https://www.krea.ai)) with TRELLIS.2. The eye in the gallery and the koi colours also come from Krea pictures. The photos in the gallery are real
+- [Shippori Mincho](https://fonts.google.com/specimen/Shippori+Mincho) and [Zen Kaku Gothic New](https://fonts.google.com/specimen/Zen+Kaku+Gothic+New) from Google Fonts
 - Hosted on [GitHub Pages](https://pages.github.com)
 
 ---
