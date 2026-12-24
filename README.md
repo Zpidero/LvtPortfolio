@@ -23,8 +23,10 @@ One continuous 3D place. Every page is a location in it, and a camera flies betw
 - The water is live: it mirrors the whole scene and ripples under the cursor and where you click
 - Hash routing (`#projects`, `#about`, `#contact`, `#gallery`, `#ski`): back button and deep links work
 - Scroll / swipe / arrow keys move between places, `Esc` goes back to the lake
-- A still of the same place shows at once and the live world fades in over it. Without WebGL2 the stills are all you see; `prefers-reduced-motion` replaces the flights with a dissolve
-- Resolution adapts to the graphics card, to hold the frame rate
+- A loading screen lights five lanterns while the world is read and prepared, so nothing freezes once you are in. After 7 seconds it also offers "Enter now"
+- An ember follows the mouse in place of the arrow and turns pale under water. Touch screens and forced-colours mode keep the system's own pointer
+- Without WebGL2 you see still pictures of the same places; `prefers-reduced-motion` replaces the flights with a dissolve
+- Resolution adapts to the graphics card: it is timed behind the loading screen, and the picture only gets sharper if the card can hold it
 - No frameworks, no build step: plain HTML, CSS and ES modules. Three.js comes from a CDN
 
 ### How the world is made
@@ -34,7 +36,7 @@ Three.js 0.160 with real geometry and scanned materials. Positions are in metres
 - **Landscape:** a volcano and valley shaped by simulated erosion, with a forest of scanned firs
 - **Clouds, water, underwater light:** computed in shaders. The lake is a real mirror pass, the cloud sea is ray-marched
 - **Picture:** half-float rendering with bloom, a film-like tone curve (AgX) and grain
-- The home page loads first. On a computer the other places then load quietly in the background; on a phone each one loads when you head for it. The camera waits inside the flight if it is not there yet
+- **Loading:** on a computer the other places load behind the loading screen too, and each is drawn once unseen. If that takes more than about 11 seconds the page opens and the rest follows in the background. On a phone each place loads when you head for it, and the camera waits inside the flight if it is not there yet
 
 Camera positions and the route between places are in `js/world.js` (`POSE`, `ROUTE`).
 
@@ -53,11 +55,12 @@ portfolio/
 ├── index.html
 ├── css/style.css
 ├── js/
-│   ├── main.js          # router, scroll / swipe / keys, stills fallback, gallery & ski hookup
+│   ├── main.js          # loading screen, router, scroll / swipe / keys, stills fallback, gallery & ski hookup
+│   ├── cursor.js        # the ember that follows the mouse
 │   ├── world.js         # the lake, house and room, camera flights, picking, quality control
 │   ├── world-kit.js     # shared: loading, air and water haze, baked light, final film pass
 │   ├── world-land.js    # sky dome, volcano and forest (lake and ski run)
-│   ├── world-deep.js    # under the lake: bed, weed, koi, light shafts
+│   ├── world-deep.js    # under the lake: bed, mooring posts, weed, koi, light shafts
 │   ├── world-sky.js     # above the clouds: moon and cloud sea
 │   ├── world-snow.js    # scenery of the ski run: snow, firs, rocks
 │   ├── gallery3d.js     # the hidden photo gallery inside the eye
@@ -67,7 +70,7 @@ portfolio/
 │   ├── cv/              # CVs (English, Català)
 │   ├── gallery/         # photos + photos.json
 │   ├── world/           # models (.glb), textures, baked light, terrain and sky data
-│   ├── stills/          # renders of each place, for first paint and for browsers without WebGL2
+│   ├── stills/          # renders of each place, for browsers without WebGL2
 │   ├── models/          # models of the previous version, no longer loaded
 │   ├── favicon.svg
 │   └── og-image.jpg     # link preview image

@@ -82,7 +82,7 @@
   /* ---------- a small label beside the cursor on things you can enter ---------- */
   const tipEl = $('#tip');
   function tip(text, x = 0, y = 0) {
-    if (text) { tipEl.textContent = text; tipEl.style.transform = `translate(${clamp(x + 18, 8, innerWidth - 190)}px, ${y + 18}px)`; }
+    if (text) { tipEl.textContent = text; tipEl.style.transform = `translate(${clamp(x + 26, 8, innerWidth - 190)}px, ${y + 24}px)`; }
     tipEl.classList.toggle('on', !!text);
     body.classList.toggle('pointing', !!text);
   }
@@ -379,6 +379,21 @@
     body.classList.remove('world', 'settled'); body.classList.add('stills');
   }
 
+  /* ---------- loading screen: up until the world can be drawn without a hitch ---------- */
+  function loader(ready) {
+    const el = $('#loader'), pct = $('#ldPct'), skip = $('#ldSkip'), lamps = $$('.ld-lamp', el), order = [2, 1, 3, 0, 4], behind = [$('main'), $('#nav')]; let top = 0;
+    body.classList.add('loading'); behind.forEach(n => { n.inert = true; });
+    loader.at = k => {
+      top = Math.max(top, Math.round(clamp(k, 0, 1) * 100)); pct.textContent = top + '%'; el.setAttribute('aria-valuenow', top);
+      order.forEach((n, i) => { if (top >= 4 + i * 23) lamps[n].classList.add('lit'); });
+    };
+    loader.at(0);
+    const early = new Promise(r => { skip.addEventListener('click', r, { once: true }); setTimeout(() => { skip.hidden = false; }, 7000); });       // slow line: go in with the pictures, the world follows
+    return Promise.race([ready.then(async () => { if (film) { loader.at(1); await sleep(reduceMotion ? 0 : 450); } }), early]).then(() => {
+      el.classList.add('done'); body.classList.remove('loading'); behind.forEach(n => { n.inert = false; }); setTimeout(() => el.remove(), 1000);
+    });
+  }
+
   async function init() {
     bladeTitles();
     const first = pageFromHash();
@@ -387,27 +402,20 @@
     $('#stage').addEventListener('film-lost', () => stills('graphics context lost'));
     let shown;
     const ready = new Promise(r => { shown = r; });
+    const gone = loader(ready);
     try {
       const mod = await importRetry('./world.js');
-      film = mod.createLake3D({ container: $('#stage'), reduceMotion, initialPage: first, onNavigate: navigate, onHover: tip, onReady: () => { body.classList.add('world'); shown(); setTimeout(() => { if (film) body.classList.add('settled'); }, 1200); } });
+      film = mod.createLake3D({ container: $('#stage'), reduceMotion, initialPage: first, onNavigate: navigate, onHover: tip, onProgress: k => { loader.at(k); }, onReady: () => { body.classList.add('world'); shown(); setTimeout(() => { if (film) body.classList.add('settled'); }, 1200); } });
       if (/[?&]debug\b/.test(location.search)) window.__film = film;   // test hook (only with ?debug)
     } catch (e) { stills(e); shown(); }
     requestAnimationFrame(frame);
     if (first === 'gallery') { await ensureGallery3D(); if (gallery3d) gallery3d.start(); }
     if (first === 'ski') { await ensureSki(); if (skiGame) skiGame.show(); }
-    await Promise.race([ready, sleep(1400)]);
+    await gone;
     body.classList.add('loaded');
   }
-  /* ---------- load a place when you reach for its link, or quietly while you read the home page ---------- */
+  /* ---------- load a place when you reach for its link; world.js readies them all behind the loading screen where it can ---------- */
   const reach = e => { const a = e.target.closest?.('[data-route], a[href^="#"]'), p = a && (a.dataset.route || a.hash.slice(1)); if (film && PAGES.includes(p)) film.preload(p); };
   addEventListener('pointerover', reach, { passive: true }); addEventListener('focusin', reach);
-  async function readAhead() {
-    if (navigator.connection?.saveData || matchMedia('(pointer: coarse)').matches) return;     // phones load each place on demand
-    for (const p of ['projects', 'contact', 'about']) {
-      do await sleep(1500); while (state.busy || document.hidden || state.page !== 'home');
-      if (!film) return;
-      await film.preload(p);
-    }
-  }
-  init().then(readAhead);
+  init();
 })();

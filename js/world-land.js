@@ -3,14 +3,14 @@
    js/world-land.js  ·  sky dome, eroded landscape and forest, shared by the lake and the ski run
    =========================== */
 import * as THREE from 'three';
-import { U, V3, SKY_GLSL, shader, texture, binary } from './world-kit.js';
+import { U, V3, SKY_GLSL, SEA_GLSL, shader, texture, binary } from './world-kit.js';
 
 const take = a => Object.fromEntries(a.map(k => [k, U[k]]));
 export const skyMaterial = () => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...take(['uSkyLow', 'uSkyNight', 'uNight', 'uSkyRot', 'uSkyRows', 'uSkyGain', 'uSkyTint']), det: { value: null }, detN: { value: null }, under: { value: 0 }, uSea: U.uSea },
   vertexShader: 'varying vec3 d; void main(){ d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
-  fragmentShader: `${SKY_GLSL} uniform sampler2D det, detN; uniform float under; uniform vec3 uSea; varying vec3 d; float h1(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  fragmentShader: `${SKY_GLSL} uniform sampler2D det, detN; uniform float under; uniform vec3 uSea; ${SEA_GLSL} varying vec3 d; float h1(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
     vec3 stars(vec3 n){ vec3 r = vec3(0.); float px = length(fwidth(n)); for (int i = 0; i < 2; i++) { float S = i == 0 ? 60. : 135.; vec3 p = n * S, c = floor(p); float k = h1(c + float(i) * 7.); if (k > (i == 0 ? .975 : .93)) { vec3 o = vec3(h1(c + 1.3), h1(c + 2.7), h1(c + 5.1)) * .6 + .2; float d = length(p - c - o) / S / px; float m = pow(h1(c + 9.), 6.); r += mix(vec3(1., .82, .66), vec3(.72, .84, 1.), h1(c + 4.)) * exp(-d * d * 2.6) * (i == 0 ? .12 + 2.6 * m : .05 + .30 * m); } } return r; }
-    void main(){ vec3 n = normalize(d); if (under > .5) { float up = .5 + .5 * n.y; gl_FragColor = vec4(uSea * (.35 + 2.6 * up * up * up) * exp(min(cameraPosition.y, 0.) * .10), 1.); return; } vec3 m = vec3(n.x, abs(n.y), n.z); vec2 uv = skyUV(m); vec3 k = textureGrad(det, uv, vec2(dFdx(uv.y)), vec2(dFdy(uv.y))).rgb; k *= k * 4.; if (uNight > .001) { vec3 q = textureLod(detN, uv, 3.5).rgb; q *= q * 4.; k = mix(k, pow(q, vec3(1.6)), uNight); } vec3 c = skyBase(m) * k; if (uNight > .001 && n.y > 0.) c += stars(n) * uNight * smoothstep(.0, .22, n.y); gl_FragColor = vec4(c, 1.); }` });
+    void main(){ vec3 n = normalize(d); if (under > .5) { gl_FragColor = vec4(seaColor(n), 1.); return; } vec3 m = vec3(n.x, abs(n.y), n.z); vec2 uv = skyUV(m); vec3 k = textureGrad(det, uv, vec2(dFdx(uv.y)), vec2(dFdy(uv.y))).rgb; k *= k * 4.; if (uNight > .001) { vec3 q = textureLod(detN, uv, 3.5).rgb; q *= q * 4.; k = mix(k, pow(q, vec3(1.6)), uNight); } vec3 c = skyBase(m) * k; if (uNight > .001 && n.y > 0.) c += stars(n) * uNight * smoothstep(.0, .22, n.y); gl_FragColor = vec4(c, 1.); }` });
 
 export async function buildLand(coarse) {
   const [buf, map] = await Promise.all([binary('terrain.bin'), texture(coarse ? 'terrain-s.webp' : 'terrain.webp', { srgb: true }).ready]);
