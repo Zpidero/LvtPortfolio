@@ -33,6 +33,18 @@
   <link rel="modulepreload" href="js/world.js" />
 </head>
 <body data-page="home">
+  <!-- shown while the world is made ready; leaves by itself (see .loader in the CSS) even if a script fails -->
+  <div id="loader" class="loader" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div class="ld-lake" aria-hidden="true">
+      <span class="ld-lamp" style="--x:-31;--s:.30;--d:-1.2s"><i></i><b></b></span>
+      <span class="ld-lamp" style="--x:-16;--s:.52;--d:-2.9s"><i></i><b></b></span>
+      <span class="ld-lamp" style="--x:0;--s:1;--d:-.4s"><i></i><b></b></span>
+      <span class="ld-lamp" style="--x:18;--s:.44;--d:-3.6s"><i></i><b></b></span>
+      <span class="ld-lamp" style="--x:30;--s:.26;--d:-2.1s"><i></i><b></b></span>
+    </div>
+    <p class="ld-text" aria-hidden="true"><span>Lighting the lanterns</span> <span id="ldPct">0%</span></p>
+    <button id="ldSkip" class="ld-skip" type="button" hidden>Enter now</button>
+  </div>
   <a class="skip" href="#projects">Skip to projects</a>
 
   <!-- the world: drawn live by js/world.js; .still holds a render of the same place while it loads, or when there is no WebGL2 -->
@@ -46,7 +58,7 @@
       .page { position: relative !important; height: auto !important; padding: 90px var(--gutter) 30px !important; }
       .page, .page * { opacity: 1 !important; visibility: visible !important; transform: none !important; filter: none !important; }
       .page > *, .page .scroller, .page .column { position: static !important; height: auto !important; overflow: visible !important; -webkit-mask: none !important; mask: none !important; padding-top: 0 !important; margin-top: 0 !important; }
-      .gallery, .ski, .depth, #stage { display: none !important; }
+      .gallery, .ski, .depth, #stage, .loader { display: none !important; }
       .still { position: fixed !important; inset: 0; opacity: .45 !important; background: #0a1220 url(assets/stills/home.webp) center / cover; }
     </style>
   </noscript>
@@ -213,6 +225,7 @@
   </main>
 
   <p id="tip" aria-hidden="true"></p>
+  <script src="js/cursor.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

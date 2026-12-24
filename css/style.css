@@ -146,6 +146,47 @@ body.loaded .name .line > span { transform: none; }
 .links a:hover { color: var(--lamp); padding-left: 8px; }
 .copy { position: absolute; right: var(--gutter); bottom: 22px; font-size: .86rem; color: rgba(236, 220, 198, .62); }
 
+/* ---------- Loading: lanterns on a dark lake, lit one by one ---------- */
+.loader { position: fixed; inset: 0; z-index: 110; display: grid; place-content: center; justify-items: center; overflow: hidden; background: radial-gradient(ellipse 90% 60% at 50% 46%, #101b2b, var(--night) 72%); transition: opacity .9s ease, visibility 0s .9s; animation: ld-giveup .6s 40s forwards; }
+.loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+.ld-lake { position: relative; width: min(92vw, 760px); height: 270px; transition: transform 1.1s var(--out); }
+.loader.done .ld-lake { transform: scale(1.16); }
+.ld-lake::before { content: ''; position: absolute; left: 0; right: 0; top: 58%; height: 1px; background: linear-gradient(90deg, transparent, rgba(150, 178, 212, .26) 22%, rgba(150, 178, 212, .26) 78%, transparent); }
+.ld-lamp { position: absolute; left: 50%; top: 58%; width: 64px; height: 84px; margin: -80px 0 0 -32px; transform: translateX(calc(var(--x) * min(1vw, 9.4px) * 1.25)) translateY(calc((var(--s) - 1) * -14px)) scale(var(--s)); transform-origin: 50% 95%; }
+.ld-lamp i, .ld-lamp b { position: absolute; inset: 0; border-radius: 3px 3px 2px 2px; animation: ld-bob 4.6s var(--d) ease-in-out infinite; }
+.ld-lamp i { background: linear-gradient(#2a2d33, #17191e); border: 2px solid #0a0b0e; box-shadow: inset 0 0 0 1px rgba(160, 180, 205, .10); }
+.ld-lamp i::before, .ld-lamp i::after, .ld-lamp b::before { content: ''; position: absolute; opacity: 0; transition: opacity 1.5s ease; }
+.ld-lamp i::before { inset: 0; background: linear-gradient(90deg, transparent 48.5%, rgba(70, 24, 4, .55) 48.5% 51.5%, transparent 51.5%), linear-gradient(transparent 32%, rgba(70, 24, 4, .5) 32% 34%, transparent 34% 66%, rgba(70, 24, 4, .5) 66% 68%, transparent 68%), radial-gradient(ellipse 70% 62% at 50% 66%, #fff0cf, #ffbe6e 38%, #e8792a 78%, #b44d14); }
+.ld-lamp i::after { inset: -150px; background: radial-gradient(circle, rgba(255, 158, 74, .34), rgba(255, 132, 48, .10) 34%, transparent 62%); }
+.ld-lamp b { top: 104%; bottom: auto; height: 78px; animation-name: ld-ripple; }
+.ld-lamp b::before { inset: 0 -4px; background: linear-gradient(transparent 9px, rgba(9, 15, 25, .8) 9px 12px, transparent 12px 24px, rgba(9, 15, 25, .8) 24px 28px, transparent 28px 37px, rgba(9, 15, 25, .8) 37px 44px, transparent 44px 50px, rgba(9, 15, 25, .8) 50px 60px, transparent 60px), rgba(255, 170, 88, .8); -webkit-mask: linear-gradient(#000, transparent 92%); mask: linear-gradient(#000, transparent 92%); filter: blur(2.4px); }
+.ld-lamp.lit i::before { opacity: 1; } .ld-lamp.lit i::after { opacity: 1; } .ld-lamp.lit b::before { opacity: .62; }
+.ld-text { display: flex; gap: .7em; font-size: 1rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+#ldPct { min-width: 3em; color: var(--lamp); }
+.ld-skip { position: absolute; left: 50%; bottom: max(34px, env(safe-area-inset-bottom)); translate: -50% 0; padding: 12px 18px; color: var(--ink-2); border-bottom: 1px solid var(--rule); transition: color .2s; }
+.ld-skip:hover { color: var(--lamp); }
+@media (min-width: 900px) and (min-height: 620px) { .ld-lake { zoom: 1.4; } .ld-text { font-size: 1.1rem; } }
+@keyframes ld-bob { 50% { transform: translateY(-5px) rotate(1.4deg); } }
+@keyframes ld-ripple { 50% { transform: translateY(4px) scaleX(1.12); } }
+@keyframes ld-giveup { to { opacity: 0; visibility: hidden; } }
+
+/* ---------- Cursor: an ember (js/cursor.js) ---------- */
+.has-cursor, .has-cursor * { cursor: none !important; }
+#cursor { --glow: 255, 164, 82; position: fixed; inset: 0; z-index: 120; pointer-events: none; opacity: 0; transition: opacity .25s; contain: strict; }
+#cursor.on { opacity: 1; }
+#cursor i { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.cur-spark b { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; background: radial-gradient(circle, #fffaf0 25%, rgb(var(--glow)) 72%); box-shadow: 0 0 0 1px rgba(20, 8, 0, .38), 0 0 12px 2px rgba(var(--glow), .75); transition: transform .28s var(--out); }
+.cur-ring b { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; border: 1.5px solid rgba(var(--glow), .72); box-shadow: 0 0 0 1px rgba(8, 10, 14, .16), inset 0 0 0 1px rgba(8, 10, 14, .10); transition: transform .38s var(--out), border-color .3s, background-color .3s; }
+.cur-halo::before { content: ''; position: absolute; width: 150px; height: 150px; margin: -75px; border-radius: 50%; background: radial-gradient(circle, rgba(var(--glow), .15), rgba(var(--glow), .045) 42%, transparent 68%); }
+.cur-ash::before { content: ''; position: absolute; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgb(var(--glow)); opacity: 0; transition: opacity .35s; }
+#cursor.moving .cur-ash::before { opacity: .62; }
+#cursor.hot .cur-ring b, body.pointing #cursor .cur-ring b { transform: scale(1.65); border-color: rgb(var(--glow)); background-color: rgba(var(--glow), .10); }
+#cursor.hot .cur-spark b, body.pointing #cursor .cur-spark b { transform: scale(.62); }
+body #cursor.down .cur-ring b { transform: scale(.72); background-color: rgba(var(--glow), .28); } body #cursor.down .cur-spark b { transform: scale(1.35); }
+body[data-page="projects"] #cursor { --glow: 158, 236, 226; }          /* a bubble under water, moonlight above the clouds */
+body[data-page="about"] #cursor { --glow: 190, 212, 255; }
+body[data-page="ski"] #cursor { --glow: 214, 74, 38; }
+
 /* label by the cursor */
 #tip { position: fixed; left: 0; top: 0; z-index: 70; pointer-events: none; padding: 5px 11px 6px; border-radius: 3px; background: rgba(6, 11, 19, .74); color: var(--ink); font-size: .92rem; line-height: 1.4; opacity: 0; transition: opacity .25s; white-space: nowrap; }
 #tip.on { opacity: 1; }
