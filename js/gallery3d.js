@@ -4,11 +4,10 @@
 
    Photos float as cards in a deep 3D space. Drag to drift through it, scroll to
    fly forwards / backwards, hover to lift a card, click to open it.
-   A giant eye watches from the dark behind them — it follows the cursor,
-   dilates when you hover a photo, and blinks.
+   His eye watches from the dark behind them: it follows the cursor, its pupil
+   opens when you hover a photo, and it blinks. It is one photograph, bent in a shader.
    =========================== */
 import * as THREE from 'three';
-import { makeEyeMaterial } from './eyeShader.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -29,34 +28,59 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   const DPR = Math.min(window.devicePixelRatio || 1, 1.6);
   renderer.setPixelRatio(DPR);
-  renderer.setClearColor('#070304', 1);
+  renderer.setClearColor('#050304', 1);
   container.prepend(canvas);
   let W = container.clientWidth || innerWidth, H = container.clientHeight || innerHeight;
   renderer.setSize(W, H, false);
 
   const scene = new THREE.Scene();
-  const FOG = new THREE.Color('#070304');
+  const FOG = new THREE.Color('#050304');
   scene.fog = new THREE.Fog(FOG, 14, 46);
   const camera = new THREE.PerspectiveCamera(52, W / H, 0.1, 200);
   camera.position.set(0, 0, 14);
 
-  /* ---------- the giant eye ---------- */
-  const eyeMat = makeEyeMaterial({ almond: true, lid: '#070304' });
-  eyeMat.uniforms.uGlow.value = 0.35;
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), eyeMat);
-  eye.scale.set(19, 15, 6);
-  eye.position.set(0, 0.5, -40);
+  /* ---------- the eye ---------- */
+  const eyeTex = new THREE.TextureLoader().load('assets/world/eye' + (Math.min(innerWidth, innerHeight) < 600 ? '-m' : '') + '.webp');
+  eyeTex.generateMipmaps = false; eyeTex.minFilter = THREE.LinearFilter;
+  const eyeMat = new THREE.ShaderMaterial({
+    depthWrite: false,
+    uniforms: { map: { value: eyeTex }, uLook: { value: new THREE.Vector2() }, uPupil: { value: 0 }, uShut: { value: 1 }, uGlow: { value: 0.5 }, uView: { value: new THREE.Vector2() } },
+    // sculpted, not flat: a domed eyeball, lids wrapped over it with a rim, the inner corner and the brow around it
+    vertexShader: `varying vec2 vUv; varying vec3 vN, vP; uniform float uShut;
+      float hgt(vec2 p){ vec2 q = (p - vec2(.575, .50)) * vec2(124., 69.75); float r2 = dot(q, q), B = 34. * exp(-r2 / 2300.);
+        float t = clamp((p.x - .293) / .602, 0., 1.), arc = 4. * t * (1. - t), yl = mix(.58, .685, t), T = yl - .353 * arc, L = yl + .157 * arc; T = mix(T, L - .012, uShut);
+        float o = min(p.y - T, L - p.y) * 69.75, out_ = smoothstep(.6, -2.2, o); float rim = exp(-pow((o + 3.0) / 3.4, 2.)) * 3.2, crease = exp(-pow((T - p.y) * 69.75 - 13.5, 2.) / 9.) * 2.2 * arc;
+        return B + out_ * (1.6 + rim - crease) + smoothstep(.30, -.05, p.y) * 7. + smoothstep(.86, 1.05, p.x) * 6.; }
+      void main(){ vUv = vec2(uv.x, 1. - uv.y); vec3 p = position; float h = hgt(vUv), e = .004; vec2 g = vec2(hgt(vUv + vec2(e, 0.)) - h, h - hgt(vUv + vec2(0., e))) / (e * vec2(124., 69.75)); p.z += h;
+        vN = normalize(mat3(modelMatrix) * vec3(-g, 1.)); vec4 w = modelMatrix * vec4(p, 1.); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `
+      uniform sampler2D map; uniform vec2 uLook, uView; uniform float uPupil, uShut, uGlow; varying vec2 vUv; varying vec3 vN, vP;
+      void main(){
+        vec2 p = vUv; const vec2 A = vec2(1.7778, 1.);
+        /* lids: two arcs between the corners of the eye; a blink pulls the upper one (skin, lashes and all) down */
+        float t = clamp((p.x - .293) / .602, 0., 1.), arc = 4. * t * (1. - t), yl = mix(.58, .685, t);
+        float T = yl - .353 * arc, B = yl + .157 * arc, L = mix(T, B - .012, uShut);
+        float lidded = step(p.y, L);
+        p.y -= lidded * (L - T) * smoothstep(-.12, L, p.y);
+        /* the iris slides under the cornea, the pupil opens and closes */
+        const vec2 C = vec2(.548, .497); const float R = .243, P = .076;
+        float open = 1. - lidded; vec2 look = uLook * vec2(.030, .034) + uView;      /* the iris sits behind the cornea, so it shifts as you move */
+        float w = smoothstep(R * 1.75, R * .95, length((p - C - look * .5) * A)) * open;
+        p -= look * w;
+        vec2 d = (p - C) * A; float r = length(d), P1 = P * (1. + uPupil);
+        if (r < R && open > .5) { float q = r < P1 ? r * P / P1 : P + (r - P1) * (R - P) / (R - P1); p = C + d / max(r, 1e-4) * q / A; }
+        vec3 c = texture2D(map, vec2(p.x, 1. - p.y)).rgb;
+        c *= 1. - .55 * lidded * uShut;                                        /* a closing lid falls into shadow */
+        float v = length((vUv - vec2(.55, .5)) * vec2(1.5, 1.7));
+        c *= smoothstep(1.02, .22, v) * uGlow;
+        vec3 n = normalize(vN), l = normalize(vec3(uLook.x * 46. + 14., -uLook.y * 26. + 20., 20.) - vP * vec3(1., 1., 1.) + vec3(0., 0., -8.)), v3 = normalize(cameraPosition - vP);   /* a lamp that follows the cursor */
+        float nl = clamp(dot(n, l), 0., 1.); c *= .75 + 1.15 * nl; float wet = open * smoothstep(R * 1.3, 0., length((vUv - C) * A)); c += vec3(1., .72, .42) * pow(clamp(dot(reflect(-l, n), v3), 0., 1.), 60.) * (.05 + .28 * wet) * uGlow;
+        gl_FragColor = vec4(c, 1.);
+      }`
+  });
+  const eye = new THREE.Mesh(new THREE.PlaneGeometry(124, 69.75, 240, 136), eyeMat);
+  eye.position.set(-6, 0, -84); eye.scale.setScalar(1.12);
   scene.add(eye);
-  const glowTex = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
-    g.addColorStop(0, 'rgba(255,170,70,.35)'); g.addColorStop(0.5, 'rgba(200,80,20,.08)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = g; x.fillRect(0, 0, 256, 256);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-  })();
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  halo.scale.set(90, 70, 1); halo.position.set(0, 0.5, -46);
-  scene.add(halo);
 
   /* ---------- drifting embers ---------- */
   const EN = reduceMotion ? 120 : 420;
@@ -68,15 +92,15 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
   }
   const eGeo = new THREE.BufferGeometry();
   eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3));
-  const embers = new THREE.Points(eGeo, new THREE.PointsMaterial({ color: '#ffb35c', size: 0.07, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const embers = new THREE.Points(eGeo, new THREE.PointsMaterial({ color: '#ffcf9a', size: 0.05, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(embers);
 
   /* ---------- photo cards ---------- */
   const cardVert = `
     uniform float uHover, uTime, uPhase; uniform vec2 uBend;
-    varying vec2 vUv; varying float vDepth;
+    varying vec2 vUv; varying float vDepth, vBend;
     void main(){
-      vUv = uv;
+      vUv = uv; vBend = uBend.x + uBend.y;
       vec3 p = position;
       vec2 c = uv - 0.5;
       p.z += (c.x * c.x * uBend.x + c.y * c.y * uBend.y) * -1.6;          // cards bend with the drift
@@ -86,23 +110,26 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
       gl_Position = projectionMatrix * mv;
     }`;
   const cardFrag = `
-    uniform sampler2D map; uniform float uHover, uAlpha, uAspect; uniform vec3 fogColor; uniform float fogNear, fogFar;
-    varying vec2 vUv; varying float vDepth;
+    uniform sampler2D map; uniform vec4 uQuiet; uniform float uHover, uAlpha, uAspect; uniform vec3 fogColor; uniform float fogNear, fogFar;
+    varying vec2 vUv; varying float vDepth, vBend;
     float rbox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
     void main(){
       vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-      float d = rbox(p, vec2(uAspect, 1.0) * 0.5, 0.045);
+      float d = rbox(p, vec2(uAspect, 1.0) * 0.5, 0.008);
       if (d > 0.0) discard;
-      vec2 uv = (vUv - 0.5) / (1.0 + uHover * 0.06) + 0.5;                  // subtle zoom inside the frame
+      const float B = 0.032;                                                // white border of the print
+      vec2 inner = p / (vec2(uAspect, 1.0) - B * 2.0);
+      vec2 uv = inner / (1.0 + uHover * 0.04) + 0.5;
       vec3 col = texture2D(map, uv).rgb;
-      float g = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(mix(vec3(g), col, 0.55) * vec3(1.02, 0.95, 0.88), col, uHover);   // muted until hovered
-      float edge = smoothstep(-0.02, 0.0, d);
-      col = mix(col, vec3(1.0, 0.78, 0.4), edge * (0.25 + uHover * 0.75));          // golden rim
-      col *= 0.82 + 0.18 * uHover;
+      float paper = smoothstep(-0.003, 0.0, rbox(p, vec2(uAspect, 1.0) * 0.5 - B, 0.002));
+      col = mix(col, vec3(0.80, 0.77, 0.72), paper);
+      float sheen = smoothstep(0.55, 0.0, abs(p.x * 0.8 + p.y - 0.25 + vBend * 1.8)) * 0.05;   // light sliding over the paper
+      col = (col + sheen) * mix(vec3(0.70, 0.66, 0.62), vec3(1.0), uHover);
       float f = smoothstep(fogNear, fogFar, vDepth);
       col = mix(col, fogColor, f);
-      gl_FragColor = vec4(col, uAlpha * (1.0 - f * 0.4));
+      vec2 e = max(abs(gl_FragCoord.xy - uQuiet.xy) - uQuiet.zw, 0.0);          // photos sink into the dark behind the title
+      float quiet = 1.0 - smoothstep(0.0, uQuiet.w * 0.9, length(e));
+      gl_FragColor = vec4(col * (1.0 - 0.6 * quiet), uAlpha * (1.0 - f * 0.4) * (1.0 - 0.88 * quiet));
       #include <colorspace_fragment>
     }`;
 
@@ -116,6 +143,14 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
   };
 
   const cards = [];
+  const quiet = new THREE.Vector4(-9999, 0, 0, 1);      // where the title is, in pixels: centre and half size
+  function measureTitle() {
+    const h = container.querySelector('.gallery-head'), c = canvas.getBoundingClientRect(); if (!h) return;
+    const a = [...h.children].map(x => { const g = document.createRange(); g.selectNodeContents(x); return g.getBoundingClientRect(); }).filter(b => b.width);
+    if (!a.length) return;
+    const l = Math.min(...a.map(b => b.left)), t = Math.min(...a.map(b => b.top)), R = Math.max(...a.map(b => b.right)), B = Math.max(...a.map(b => b.bottom));
+    quiet.set(((l + R) / 2 - c.left) * DPR, (c.bottom - (t + B) / 2) * DPR, (R - l) / 2 * DPR, (B - t) / 2 * DPR);
+  }
   const n = photos.length;
   const COUNT = Math.min(36, n);                       // one card per photo, no repeats
   const r = mulberry(21);
@@ -129,7 +164,7 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: true,
       uniforms: {
-        map: { value: null }, uHover: { value: 0 }, uAlpha: { value: 0 }, uAspect: { value: 1.5 },
+        map: { value: null }, uQuiet: { value: quiet }, uHover: { value: 0 }, uAlpha: { value: 0 }, uAspect: { value: 1.5 },
         uTime: { value: 0 }, uPhase: { value: r() * 6 }, uBend: { value: new THREE.Vector2() },
         fogColor: { value: FOG }, fogNear: { value: 14 }, fogFar: { value: 46 }
       },
@@ -250,29 +285,28 @@ export function createGallery3D({ container, photos, reduceMotion = false, onOpe
     }
     eGeo.attributes.position.needsUpdate = true;
 
-    // the eye: follows the cursor, dilates when you hover a photo, blinks
+    // the eye: follows the cursor, opens its pupil when you hover a photo, blinks
     const eu = eyeMat.uniforms;
-    eu.uLook.value.set(damp(eu.uLook.value.x, look.x * 0.9, 4, dt), damp(eu.uLook.value.y, look.y * 0.9, 4, dt));
-    eu.uPupil.value = damp(eu.uPupil.value, hovered ? 0.36 : 0.22 + Math.sin(t * 0.6) * 0.02, 3, dt);
-    eu.uGlow.value = damp(eu.uGlow.value, hovered ? 0.8 : 0.35, 3, dt);
-    eu.uTime.value = t;
+    eu.uLook.value.set(damp(eu.uLook.value.x, look.x, 5, dt), damp(eu.uLook.value.y, -look.y, 5, dt));
+    eu.uPupil.value = damp(eu.uPupil.value, hovered ? 0.55 : Math.sin(t * 0.7) * 0.05, 3, dt);
+    eu.uGlow.value = damp(eu.uGlow.value, hovered ? 0.40 : 0.62, 3, dt);
     blinkT -= dt;
-    if (blinkT <= 0) { blinkK = 1; blinkT = 3 + Math.random() * 5; }
-    if (blinkK > 0) blinkK = Math.max(0, blinkK - dt * 3.6);
-    eu.uOpen.value = (1 - (blinkK > 0 ? Math.sin(blinkK * Math.PI) : 0) * 0.97) * easeOutCubic(Math.min(1, intro * 1.6));
-    eye.position.x = view.x * 0.35; eye.position.y = 0.5 + view.y * 0.35;
-    halo.position.x = eye.position.x; halo.position.y = eye.position.y;
+    if (blinkT <= 0 && !reduceMotion) { blinkK = 1; blinkT = 3 + Math.random() * 5; }
+    if (blinkK > 0) blinkK = Math.max(0, blinkK - dt * 3.4);
+    eu.uShut.value = Math.max(blinkK > 0 ? Math.pow(Math.sin(blinkK * Math.PI), 1.4) : 0, 1 - easeOutCubic(clamp(intro * 2.4 - 0.15, 0, 1)));
+    eye.position.x = -6 + view.x * 0.35; eye.position.y = view.y * 0.35; eye.rotation.set(-view.y * 0.012 - look.y * 0.035, view.x * 0.012 + look.x * 0.05, 0);
+    eu.uView.value.set(clamp((view.x + look.x * 6) * 0.0011, -0.02, 0.02), clamp(-(view.y + look.y * 4) * 0.0011, -0.02, 0.02));
 
     renderer.render(scene, camera);
   }
   function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
 
   return {
-    start() { if (running) return; running = true; intro = 0; prev = performance.now(); view.x = view.y = 0; view.z = 14; view.vx = view.vy = view.vz = 0; raf = requestAnimationFrame(frame); },
+    start() { if (running) return; running = true; intro = 0; measureTitle(); setTimeout(measureTitle, 2200); prev = performance.now(); view.x = view.y = 0; view.z = 14; view.vx = view.vy = view.vz = 0; raf = requestAnimationFrame(frame); },
     stop() { running = false; cancelAnimationFrame(raf); if (hovered) { hovered = null; onHover(false); } },
     resize() {
       W = container.clientWidth || innerWidth; H = container.clientHeight || innerHeight;
-      renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
+      renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); measureTitle();
     },
     cardRectFor(photoIndex) {
       const c = cards.find(m => m.userData.photoIndex === photoIndex);

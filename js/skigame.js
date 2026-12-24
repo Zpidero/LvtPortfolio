@@ -1,11 +1,13 @@
 /* ===========================
    Lluc Vivet Torras — Portfolio
-   js/skigame.js  ·  雪の道 Snow Run — a little downhill mini-game on the volcano
+   js/skigame.js  ·  雪の道 Snow Run, a downhill run on the volcano, seen through your own goggles
 
    Steer: mouse / ← → (A D) / drag on touch.  Tuck: hold click or Space.
    Dodge pines and rocks, ride through torii gates (+100), grab gold koban (+25).
    =========================== */
 import * as THREE from 'three';
+import { U, patch, surface, setAniso, Film } from './world-kit.js';
+import { buildSlope, SUN } from './world-snow.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -30,151 +32,125 @@ export function createSkiGame({ container, reduceMotion = false }) {
   /* ---------- renderer / scene ---------- */
   const canvas = document.createElement('canvas');
   canvas.className = 'ski-canvas';
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.autoClear = false; setAniso(coarse ? 2 : 4);
+  const film = new Film(renderer, { msaa: coarse ? 2 : 4 }); film.out.uniforms.expo.value = 0.88; film.out.uniforms.bloom.value = 0.10;
   container.prepend(canvas);
-  let W = container.clientWidth || innerWidth, H = container.clientHeight || innerHeight;
-  renderer.setSize(W, H, false);
+  let W = container.clientWidth || innerWidth, H = container.clientHeight || innerHeight, q = coarse ? 0.8 : 1, span = 0, frames = 0;
+  function layout() { const s = Math.min(Math.min(window.devicePixelRatio || 1, 1.5) * q, Math.sqrt((coarse ? 1.1e6 : 2.1e6) / (W * H))), a = Math.max(2, Math.round(W * s)), b = Math.max(2, Math.round(H * s)); renderer.setPixelRatio(1); renderer.setSize(a, b, false); film.size(a, b); }
+  layout();
+  const Qs = [1, 0.86, 0.74, 0.63, 0.54, 0.46]; let settle = 0, good = 0, ceil = 2;
+  function adapt(real) {                      // too slow for a second: fewer pixels, same speed; smooth for a while: try more
+    if (!(real > 0) || real > 0.6 || (settle += real) < 2) { span = frames = 0; return; }        // the first moments are uploads, not the card's pace
+    span += real; frames++; if (span < 1) return;
+    const pace = span / frames, n = frames; span = frames = 0; if (n < 5 || document.hidden) return;
+    if (pace > 0.0225) { good = 0; ceil = q; const t = q * clamp(Math.sqrt(0.0165 / pace), 0.6, 0.92), nx = Qs.find(v => v <= t + 0.02 && v < q) ?? 0.46; if (nx < q) { q = nx; layout(); } }
+    else if (pace < 0.0178 && ++good >= 6) { good = 0; const up = [...Qs].reverse().find(v => v > q + 0.01); if (up && up < ceil) { q = up; layout(); } }
+  }
 
   const scene = new THREE.Scene();
-  const FOG = new THREE.Color('#e8c9cf');
-  scene.fog = new THREE.Fog(FOG, 40, 150);
-  {
-    const c = document.createElement('canvas'); c.width = 4; c.height = 256;
-    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, '#3d3468'); g.addColorStop(0.45, '#9a6b8f'); g.addColorStop(0.75, '#e8a28c'); g.addColorStop(1, '#f6d2b0');
-    x.fillStyle = g; x.fillRect(0, 0, 4, 256);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    scene.background = t;
-  }
-  const camera = new THREE.PerspectiveCamera(62, W / H, 0.1, 400);
-  camera.position.set(0, 4.4, 7.5);
-
-  scene.add(new THREE.HemisphereLight('#ffe6ee', '#6a5a8a', 1.35));
-  const sun = new THREE.DirectionalLight('#ffd2b0', 1.7);
-  sun.position.set(12, 18, -30);
+  const DROP = 0.00075;                       // the slope falls away: anything at distance z sits DROP * z² lower
+  const fall = z => (z < 0 ? -DROP * z * z : 0);
+  const slope = buildSlope(renderer, { coarse, drop: DROP, onError: e => console.warn('Part of the slope did not load:', e.message) });
+  slope.ready.then(t => { scene.environment = t; });
+  const camera = new THREE.PerspectiveCamera(62, W / H, 0.05, 420);
+  scene.add(camera);
+  const sun = new THREE.DirectionalLight(new THREE.Color(1, 0.53, 0.27), 3.2);
+  sun.position.copy(SUN).multiplyScalar(40);
   scene.add(sun);
+  const std = o => patch(new THREE.MeshPhysicalMaterial(o), { key: 'ski' });
 
-  // distant ridges + setting sun
-  {
-    const ridge = (z, base, amp, color, seed) => {
-      const s = new THREE.Shape(); s.moveTo(-300, -5);
-      for (let x = -300; x <= 300; x += 10) s.lineTo(x, base + amp * (0.5 + 0.5 * Math.sin(x * 0.02 + seed) * Math.cos(x * 0.047 + seed * 2)));
-      s.lineTo(300, -5); s.closePath();
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(s), new THREE.MeshBasicMaterial({ color, fog: false }));
-      m.position.set(0, -2, z); scene.add(m);
-    };
-    const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(14, 40), new THREE.MeshBasicMaterial({ color: '#f9b994', fog: false }));
-    sunDisc.position.set(40, 18, -260); scene.add(sunDisc);
-    ridge(-240, 4, 26, '#8f7aa6', 1.3);
-    ridge(-200, 0, 18, '#6f5e8e', 4.1);
-  }
-
-  // the slope: a snow plane whose texture scrolls with your speed
-  const snowTex = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const x = c.getContext('2d');
-    x.fillStyle = '#f4eef2'; x.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 1400; i++) {
-      x.fillStyle = Math.random() < 0.5 ? 'rgba(170,160,200,.14)' : 'rgba(255,255,255,.7)';
-      x.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 6);
-    }
-    for (let i = 0; i < 6; i++) {            // old ski tracks
-      x.strokeStyle = 'rgba(150,140,190,.18)'; x.lineWidth = 2;
-      x.beginPath(); const sx = Math.random() * 256; x.moveTo(sx, 0);
-      x.bezierCurveTo(sx + rand(-40, 40), 90, sx + rand(-40, 40), 170, sx + rand(-30, 30), 256); x.stroke();
-    }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 22); t.anisotropy = 8;
-    return t;
-  })();
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 320), new THREE.MeshLambertMaterial({ map: snowTex, color: '#ffffff' }));
-  ground.rotation.x = -Math.PI / 2; ground.position.z = -130;
+  const snow = slope.snow;
+  const groundGeo = new THREE.PlaneGeometry(190, 230, 1, 90); groundGeo.rotateX(-Math.PI / 2); groundGeo.translate(0, 0, -102);
+  const ground = new THREE.Mesh(groundGeo, snow); ground.frustumCulled = false; ground.renderOrder = -1;
   scene.add(ground);
-  // snow banks on both sides
-  const bankMat = new THREE.MeshLambertMaterial({ color: '#efe4ec' });
-  [-1, 1].forEach(sd => {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 320, 10, 1, true), bankMat);
-    b.rotation.x = Math.PI / 2; b.position.set(sd * (HALF + 6), -1.5, -130); b.scale.set(1, 1, 0.6);
-    scene.add(b);
-  });
 
-  /* ---------- the skier: little samurai in a straw hat and red scarf ---------- */
+  /* ---------- your skis ---------- */
   const player = new THREE.Group();
-  const body = new THREE.Group();
-  player.add(body);
-  {
-    const indigo = new THREE.MeshLambertMaterial({ color: '#25305a' });
-    const dark = new THREE.MeshLambertMaterial({ color: '#1a1418' });
-    const skin = new THREE.MeshLambertMaterial({ color: '#e2b690' });
-    const straw = new THREE.MeshLambertMaterial({ color: '#d8b56a' });
-    const red = new THREE.MeshLambertMaterial({ color: '#c8372a' });
-    const add = (g, m, x, y, z, rx = 0, ry = 0, rz = 0, p = body) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); p.add(o); return o; };
-    [-0.22, 0.22].forEach(x => {
-      add(new THREE.BoxGeometry(0.12, 0.04, 1.9), red, x, 0.03, -0.1, 0, 0, 0, player);              // skis
-      add(new THREE.BoxGeometry(0.12, 0.04, 0.25), red, x, 0.08, -1.02, -0.5, 0, 0, player);        // ski tips
-      add(new THREE.CylinderGeometry(0.08, 0.09, 0.6, 8), indigo, x * 0.8, 0.38, 0.05, 0.25);        // legs
-    });
-    add(new THREE.CylinderGeometry(0.22, 0.26, 0.6, 10), indigo, 0, 0.92, 0.1, 0.35);                // torso
-    add(new THREE.CylinderGeometry(0.235, 0.235, 0.08, 12), red, 0, 0.78, 0.06, 0.35);               // obi
-    add(new THREE.SphereGeometry(0.17, 14, 12), skin, 0, 1.33, -0.02);                               // head
-    add(new THREE.ConeGeometry(0.42, 0.2, 18), straw, 0, 1.5, -0.02);                                // kasa hat
-    [-1, 1].forEach(sd => {
-      add(new THREE.CylinderGeometry(0.05, 0.05, 0.55, 6), indigo, sd * 0.3, 0.95, -0.12, -0.9, 0, sd * 0.3);   // arms
-      add(new THREE.CylinderGeometry(0.015, 0.015, 1.1, 5), dark, sd * 0.42, 0.6, -0.45, -0.6, 0, sd * 0.1);   // poles
-    });
-  }
-  // scarf that streams behind
-  const scarfGeo = new THREE.PlaneGeometry(0.16, 1.1, 1, 10); scarfGeo.translate(0, -0.55, 0);
-  const scarfBase = scarfGeo.attributes.position.array.slice();
-  const scarf = new THREE.Mesh(scarfGeo, new THREE.MeshLambertMaterial({ color: '#d8402f', side: THREE.DoubleSide }));
-  scarf.position.set(0.05, 1.18, 0.1); scarf.rotation.x = -1.35;
-  body.add(scarf);
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24), new THREE.MeshBasicMaterial({ color: '#6a5a8a', transparent: true, opacity: 0.28, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.01; shadow.scale.set(1, 1.6, 1);
-  player.add(shadow);
+  const skiTex = (() => {                                          // red lacquer over wood, two gold lines, snow caught on the edges
+    const c = document.createElement('canvas'); c.width = 128; c.height = 2048; const x = c.getContext('2d');
+    x.fillStyle = '#6e0f0c'; x.fillRect(0, 0, 128, 2048);
+    for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '30,2,2' : '190,50,34'},${0.03 + Math.random() * 0.06})`; x.fillRect(Math.random() * 128, Math.random() * 2048 - 300, 1 + Math.random() * 2, 300 + Math.random() * 900); }
+    x.fillStyle = '#c9973f'; x.fillRect(48, 560, 3, 1500); x.fillRect(77, 560, 3, 1500);
+    x.strokeStyle = '#d6a64c'; x.lineWidth = 4; x.beginPath(); x.ellipse(64, 480, 20, 60, 0, 0, 7); x.stroke();
+    for (let i = 0; i < 900; i++) { const e = Math.pow(Math.random(), 2.4) * 40, r = 0.6 + Math.random() * 2.2; x.fillStyle = `rgba(226,234,248,${0.25 + Math.random() * 0.6})`; x.beginPath(); x.ellipse(Math.random() < 0.5 ? e : 128 - e, Math.random() * 2048, r, r * 5, 0, 0, 7); x.fill(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  })();
+  const skis = [-1, 1].map(sd => {
+    const NZ = 64, NX = 14, pos = [], uv = [], idx = [];             // a ski seen from above: waisted, domed, rolled edges, turned-up tip
+    for (let a = 0; a <= NZ; a++) {
+      const l = a / NZ, z = 0.3 - l * 2.0, end = Math.sqrt(Math.max(0, 1 - Math.pow(clamp((l - 0.86) / 0.14, 0, 1), 2)));
+      const w = (0.044 + 0.017 * Math.pow(Math.abs(l - 0.35) / 0.5, 2)) * Math.max(0.02, end), k = clamp((l - 0.72) / 0.28, 0, 1);
+      for (let b = 0; b <= NX; b++) {
+        const x = (b / NX) * 2 - 1, edge = Math.pow(Math.abs(x), 6);
+        pos.push(x * w, 0.012 + 0.006 * (1 - x * x) - edge * 0.016 + k * k * 0.17, z); uv.push(b / NX, l);
+        if (a < NZ && b < NX) { const p = a * (NX + 1) + b, q = p + NX + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, std({ map: skiTex, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.18, side: THREE.DoubleSide }));
+    m.position.set(sd * 0.17, 0.05, 0);
+    player.add(m);
+    return m;
+  });
   scene.add(player);
 
   /* ---------- obstacles, gates, coins ---------- */
-  const pineDark = new THREE.MeshLambertMaterial({ color: '#2c4a3e' });
-  const snowCap = new THREE.MeshLambertMaterial({ color: '#f7f2f6' });
-  const trunk = new THREE.MeshLambertMaterial({ color: '#4a3226' });
-  const rockMat = new THREE.MeshLambertMaterial({ color: '#7d7488', flatShading: true });
-  const toriiMat = new THREE.MeshLambertMaterial({ color: '#c23b2c', emissive: '#3a0d08' });
-  const blackMat = new THREE.MeshLambertMaterial({ color: '#1f1418' });
-  const goldMat = new THREE.MeshLambertMaterial({ color: '#e7b54a', emissive: '#6a4410' });
+  const soft = (() => {                                            // a soft round dot, for snowflakes, spray and contact shadows
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const shadowMat = new THREE.MeshBasicMaterial({ map: soft, color: '#141c30', transparent: true, opacity: 0.5, depthWrite: false });
+  const shadowGeo = new THREE.PlaneGeometry(1, 1); shadowGeo.rotateX(-Math.PI / 2);
+  const blob = (g, w, l, x = 0, z = 0) => { const m = new THREE.Mesh(shadowGeo, shadowMat); m.scale.set(w, 1, l); m.position.set(x, 0.03, z); m.renderOrder = 1; g.add(m); };
+  const wood = surface('weathered_planks');
+  const lacquer = std({ color: '#b3260f', roughnessMap: wood.r, normalMap: wood.n, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.8, clearcoat: 0.35, clearcoatRoughness: 0.35 });
+  const beamMat = std({ color: '#1a1310', roughness: 0.6, normalMap: wood.n });
+  const snowMat = std({ color: '#dfe6f0', roughness: 0.95 });
+  const goldMat = std({ color: '#f0b24a', metalness: 1, roughness: 0.26, emissive: '#5a3208', emissiveIntensity: 0.35 });
 
   function makePine() {
-    const g = new THREE.Group();
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 6), trunk); t.position.y = 0.4; g.add(t);
-    [[1.3, 1.6, 0.9], [1.0, 1.4, 1.8], [0.7, 1.2, 2.6]].forEach(([r, h, y]) => {
-      const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), pineDark); c.position.y = y; g.add(c);
-      const s = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.45, 8), snowCap); s.position.y = y + h * 0.3; g.add(s);
-    });
-    g.userData = { kind: 'pine', r: 0.9 };
+    const g = new THREE.Group(), v = slope.firs[Math.floor(Math.random() * slope.firs.length)], t = new THREE.Mesh(v[0], slope.firMat);
+    const size = rand(4.4, 7.4); t.scale.set(size, size, size); t.position.y = -0.06; t.rotation.y = rand(0, 6.28);
+    g.add(t); blob(g, size * 0.62, size * 0.5, 0.2, 0.7);
+    g.userData = { kind: 'pine', r: 0.75, lod: v, tree: t };
     return g;
   }
+  const detail = o => { const u = o.userData; if (u.lod) { const k = o.position.z < -48 ? 1 : 0; if (u.tree.geometry !== u.lod[k]) u.tree.geometry = u.lod[k]; } };
   function makeRock() {
-    const g = new THREE.Group();
-    const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.9, 0), rockMat); r.scale.set(1.2, 0.7, 1); r.position.y = 0.35; g.add(r);
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.4), snowCap); s.scale.set(1.25, 0.5, 1); s.position.y = 0.62; g.add(s);
+    const g = new THREE.Group(), k = slope.rocks[Math.floor(Math.random() * slope.rocks.length)];
+    if (k) { const r = new THREE.Mesh(k.g, k.m); r.scale.copy(k.s).multiplyScalar(1.15); r.position.y = -k.h * 0.22; r.rotation.y = rand(0, 6.28); g.add(r); }
+    blob(g, 3.2, 2.6, 0.1, 0.4);
     g.userData = { kind: 'rock', r: 0.95 };
     return g;
   }
   function makeGate() {
-    const g = new THREE.Group();
-    [-1.9, 1.9].forEach(x => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 3.2, 10), toriiMat); p.position.set(x, 1.6, 0); g.add(p); });
-    const nuki = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.16, 0.16), toriiMat); nuki.position.y = 2.6; g.add(nuki);
-    const kasagi = new THREE.Mesh(new THREE.BoxGeometry(5, 0.22, 0.3), blackMat); kasagi.position.y = 3.25; g.add(kasagi);
-    const shimaki = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 0.24), toriiMat); shimaki.position.y = 3.05; g.add(shimaki);
+    const g = new THREE.Group(), add = (geo, m, x, y, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+    [-1.9, 1.9].forEach(x => {
+      add(new THREE.CylinderGeometry(0.13, 0.165, 3.3, 20), lacquer, x, 1.65); add(new THREE.CylinderGeometry(0.20, 0.23, 0.42, 20), beamMat, x, 0.2);
+      add(new THREE.SphereGeometry(0.42, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), snowMat, x, 0).scale.set(1, 0.35, 1); blob(g, 1.5, 1.1, x);
+    });
+    add(new THREE.BoxGeometry(4.5, 0.18, 0.15), lacquer, 0, 2.55);
+    // the top beam sweeps up at both ends and carries a cushion of snow
+    const sweep = (w, h, d, y, m) => { const b = new THREE.BoxGeometry(w, h, d, 24, 1, 1), P = b.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, P.getY(i) + Math.pow(Math.abs(P.getX(i)) / 2.6, 2.6) * 0.20); b.computeVertexNormals(); return add(b, m, 0, y); };
+    sweep(4.9, 0.17, 0.24, 3.10, lacquer); sweep(5.3, 0.15, 0.34, 3.26, beamMat); sweep(5.24, 0.13, 0.32, 3.38, snowMat);
+    add(new THREE.BoxGeometry(0.16, 0.42, 0.10), beamMat, 0, 2.82);
     g.userData = { kind: 'gate', r: 1.9 };
     return g;
   }
   function makeCoin() {
-    const g = new THREE.Group();
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 24), goldMat);
-    c.rotation.x = Math.PI / 2; c.scale.set(0.72, 1, 1); c.position.y = 0.9; g.add(c);
-    g.userData = { kind: 'coin', r: 0.8, spin: c };
+    const g = new THREE.Group(), sh = new THREE.Shape(); sh.absellipse(0, 0, 0.27, 0.42, 0, Math.PI * 2);
+    const c = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.035, bevelEnabled: true, bevelSize: 0.022, bevelThickness: 0.018, bevelSegments: 3, curveSegments: 28 }), goldMat);
+    const spin = new THREE.Group(); spin.position.y = 0.95; spin.add(c);
+    for (const y of [-0.2, -0.1, 0, 0.1, 0.2]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.36 * Math.sqrt(1 - (y / 0.42) ** 2), 0.012, 0.085), goldMat); l.position.set(0, y, 0.018); spin.add(l); }
+    g.add(spin); blob(g, 0.9, 0.6);
+    g.userData = { kind: 'coin', r: 0.8, spin };
     return g;
   }
   const pools = { pine: [], rock: [], gate: [], coin: [] };
@@ -191,9 +167,10 @@ export function createSkiGame({ container, reduceMotion = false }) {
 
   // scenery pines along the edges (no collision)
   const edgePines = [];
-  for (let i = 0; i < 26; i++) {
+  const EDGE = 54;
+  for (let i = 0; i < EDGE; i++) {
     const p = makePine(); const sd = i % 2 ? 1 : -1;
-    p.position.set(sd * rand(HALF + 2, HALF + 14), 0, -i * 6); p.scale.setScalar(rand(1, 1.8));
+    p.position.set(sd * rand(HALF + 2.5, HALF + 22), 0, -i * 6 * 26 / EDGE); p.scale.setScalar(rand(1, 1.7));
     scene.add(p); edgePines.push(p);
   }
 
@@ -202,10 +179,10 @@ export function createSkiGame({ container, reduceMotion = false }) {
   const fPos = new Float32Array(FN * 3);
   for (let i = 0; i < FN; i++) { fPos[i * 3] = rand(-25, 25); fPos[i * 3 + 1] = rand(0, 18); fPos[i * 3 + 2] = rand(-90, 10); }
   const fGeo = new THREE.BufferGeometry(); fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3));
-  scene.add(new THREE.Points(fGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.09, transparent: true, opacity: 0.85, depthWrite: false })));
+  scene.add(new THREE.Points(fGeo, new THREE.PointsMaterial({ map: soft, color: '#8f9ab0', size: 0.10, transparent: true, opacity: 0.7, depthWrite: false })));
   const SN = 260, sPos = new Float32Array(SN * 3), sVel = new Float32Array(SN * 3), sLife = new Float32Array(SN);
   const sGeo = new THREE.BufferGeometry(); sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
-  scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.16, transparent: true, opacity: 0.9, depthWrite: false })));
+  scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ map: soft, color: '#9aa6bd', size: 0.30, transparent: true, opacity: 0.5, depthWrite: false })));
   let sCursor = 0;
   function spray(x, z, n, power) {
     for (let i = 0; i < n; i++) {
@@ -221,7 +198,7 @@ export function createSkiGame({ container, reduceMotion = false }) {
   function reset() {
     while (live.length) recycle(live.pop());
     Object.assign(S, { speed: 15, score: 0, x: 0, targetX: 0, vx: 0, tuck: false, nextSpawn: 20, crashT: 0, t: 0, keys: 0 });
-    player.position.set(0, 0, 0); player.rotation.set(0, 0, 0); body.rotation.set(0, 0, 0);
+    player.position.set(0, 0, 0); player.rotation.set(0, 0, 0); lean = 0; camX = 0;
     // a few things already on the slope so it starts alive
     for (let z = -40; z > SPAWN_Z; z -= 14) spawnRow(z, 0.5);
   }
@@ -297,12 +274,14 @@ export function createSkiGame({ container, reduceMotion = false }) {
   ui.retry.addEventListener('click', startRun);
 
   /* ---------- loop ---------- */
+  let lean = 0, camX = 0, eyeY = 2.05;
+  const smoothIn = x => x * x * (3 - 2 * x);
   let running = false, raf = 0, prev = 0;
   const pa = sGeo.attributes.position.array;
   function frame(now) {
     if (!running) return;
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+    adapt((now - prev) / 1000); const dt = Math.min(0.05, (now - prev) / 1000); prev = now; U.uTime.value += dt;
     S.t += dt;
 
     let speed = S.speed;
@@ -316,7 +295,7 @@ export function createSkiGame({ container, reduceMotion = false }) {
       S.x = damp(S.x, S.targetX, 5.5, dt);
       S.vx = (S.x - px) / Math.max(dt, 1e-3);
       S.score += speed * dt * (S.tuck ? 1.5 : 1);
-      if (Math.abs(S.vx) > 4 && Math.random() < dt * 30) spray(S.x - Math.sign(S.vx) * 0.3, 0.3, 3, 1);
+      if (Math.abs(S.vx) > 4 && Math.random() < dt * 30) spray(S.x + Math.sign(S.vx) * 0.25, -0.9, 4, 0.7);
     } else if (S.mode === 'crash') {
       S.crashT += dt; speed = Math.max(0, S.speed * (1 - S.crashT * 1.4)); S.speed = speed;
     } else {                                                          // idle: gentle cruise behind the menu
@@ -325,7 +304,7 @@ export function createSkiGame({ container, reduceMotion = false }) {
 
     // move the world towards you
     const dz = speed * dt;
-    snowTex.offset.y += dz / (320 / 22);
+    snow.uniforms.uScroll.value = (snow.uniforms.uScroll.value + dz) % 5000;
     S.nextSpawn -= dz;
     if (S.nextSpawn <= 0 && S.mode !== 'crash') {
       spawnRow(SPAWN_Z, S.mode === 'play' ? clamp((S.speed - 15) / 25, 0, 1) : 0.3);
@@ -334,8 +313,8 @@ export function createSkiGame({ container, reduceMotion = false }) {
     for (let i = live.length - 1; i >= 0; i--) {
       const o = live[i], u = o.userData;
       const z0 = o.position.z;
-      o.position.z += dz;
-      if (u.kind === 'coin') u.spin.rotation.z += dt * 4;
+      o.position.z += dz; o.position.y = fall(o.position.z); detail(o);
+      if (u.kind === 'coin') u.spin.rotation.y += dt * 3;
       if (o.position.z > 14) { live.splice(i, 1); recycle(o); continue; }
       if (S.mode !== 'play' || u.done) continue;
       const dx = Math.abs(o.position.x - S.x);
@@ -350,34 +329,22 @@ export function createSkiGame({ container, reduceMotion = false }) {
         } else if (dx < u.r * o.scale.x * 0.75 + 0.35) { u.done = true; crash(); }
       }
     }
-    for (const p of edgePines) { p.position.z += dz; if (p.position.z > 14) p.position.z -= 26 * 6; }
+    for (const p of edgePines) { p.position.z += dz; if (p.position.z > 14) p.position.z -= 26 * 6; p.position.y = fall(p.position.z); detail(p); }
 
-    // skier pose: lean into turns, crouch when tucking, tumble on crash
-    player.position.x = S.x;
-    if (S.mode === 'crash') {
-      body.rotation.z += dt * 9; body.rotation.x = damp(body.rotation.x, 1.4, 4, dt);
-      player.position.y = Math.max(0, Math.sin(Math.min(1, S.crashT * 1.6) * Math.PI) * 1.2);
-    } else {
-      player.rotation.y = damp(player.rotation.y, clamp(-S.vx * 0.05, -0.5, 0.5), 8, dt);
-      body.rotation.z = damp(body.rotation.z, clamp(-S.vx * 0.045, -0.5, 0.5), 8, dt);
-      body.rotation.x = damp(body.rotation.x, S.tuck ? 0.45 : 0.1, 8, dt);
-      body.position.y = damp(body.position.y, S.tuck ? -0.25 : 0, 8, dt);
-      player.position.y = Math.abs(Math.sin(S.t * 9)) * 0.02;
-    }
-    // scarf ripples with speed
-    const sa = scarfGeo.attributes.position.array;
-    for (let i = 0; i < sa.length; i += 3) {
-      const k = -scarfBase[i + 1] / 1.1;
-      sa[i] = scarfBase[i] + Math.sin(S.t * 14 - k * 6) * 0.08 * k;
-      sa[i + 2] = scarfBase[i + 2] + Math.cos(S.t * 11 - k * 5) * 0.06 * k;
-    }
-    scarfGeo.attributes.position.needsUpdate = true;
+    // the skis: they turn first, chatter with speed, cross in a fall
+    const turn = clamp(-S.vx * 0.045, -0.42, 0.42), chatter = reduceMotion ? 0 : clamp(speed / 42, 0, 1) * 0.006;
+    player.position.x = S.x; player.rotation.y = damp(player.rotation.y, turn, 9, dt); player.rotation.z = damp(player.rotation.z, turn * 0.5, 8, dt);
+    skis.forEach((k, i) => {
+      const sd = i ? 1 : -1;
+      k.position.y = 0.05 + Math.abs(Math.sin(S.t * (23 + i * 5))) * chatter + Math.max(0, turn * sd) * 0.10;
+      k.position.z = -sd * turn * 0.35; k.rotation.y = S.mode === 'crash' ? damp(k.rotation.y, -sd * 0.7, 6, dt) : damp(k.rotation.y, 0, 8, dt);
+    });
 
     // particles
     const fa = fGeo.attributes.position.array;
     for (let i = 0; i < FN; i++) {
       fa[i * 3 + 1] -= dt * 1.4; fa[i * 3 + 2] += dz; fa[i * 3] += Math.sin(S.t + i) * dt * 0.3;
-      if (fa[i * 3 + 1] < 0 || fa[i * 3 + 2] > 12) { fa[i * 3] = rand(-25, 25) + S.x; fa[i * 3 + 1] = rand(6, 18); fa[i * 3 + 2] = rand(-90, -10); }
+      if (fa[i * 3 + 1] < 0 || fa[i * 3 + 2] > 12) { fa[i * 3] = rand(-25, 25) + S.x; fa[i * 3 + 1] = rand(1, 14); fa[i * 3 + 2] = rand(-60, -8); }
     }
     fGeo.attributes.position.needsUpdate = true;
     for (let k = 0; k < SN; k++) {
@@ -388,24 +355,27 @@ export function createSkiGame({ container, reduceMotion = false }) {
     }
     sGeo.attributes.position.needsUpdate = true;
 
-    // camera: follows behind, wider and lower as you go faster
-    const fast = clamp((speed - 15) / 30, 0, 1);
-    const shake = S.mode === 'play' && !reduceMotion ? fast * 0.04 : 0;
-    camera.position.set(damp(camera.position.x, S.x * 0.75, 4, dt) + (Math.random() - 0.5) * shake, lerp(4.6, 3.6, fast) + (Math.random() - 0.5) * shake, lerp(7.8, 6.6, fast));
-    camera.fov = damp(camera.fov, lerp(60, 74, fast), 3, dt); camera.updateProjectionMatrix();
-    camera.lookAt(S.x * 0.6, 0.6, -12);
+    // your eyes: lean into the turn, drop when you tuck, go down with the crash
+    const fast = clamp((speed - 15) / 30, 0, 1), shake = S.mode === 'play' && !reduceMotion ? fast * 0.022 : 0;
+    camX = damp(camX, S.x, 12, dt);
+    lean = damp(lean, clamp(-S.vx * 0.022, -0.2, 0.2) * (reduceMotion ? 0.3 : 1), 6, dt);
+    const down = S.mode === 'crash' ? smoothIn(clamp(S.crashT * 1.5, 0, 1)) : 0;
+    const eyeH = lerp(damp(eyeY, S.tuck ? 1.55 : 2.05, 5, dt), 0.42, down); eyeY = S.mode === 'crash' ? eyeY : eyeH;
+    camera.position.set(camX + (Math.random() - 0.5) * shake, eyeH + (Math.random() - 0.5) * shake + Math.sin(S.t * 7) * 0.012 * fast, 1.25);
+    camera.fov = damp(camera.fov, lerp(64, 78, fast), 3, dt) ; camera.updateProjectionMatrix();
+    camera.rotation.set(-0.165 - (S.tuck ? 0.02 : 0) + down * 0.10, clamp(-S.vx * 0.006, -0.08, 0.08), lean + down * 0.62 * (reduceMotion ? 0.2 : 1));
 
     // HUD
     ui.score.textContent = Math.floor(S.score);
     ui.speed.textContent = Math.round(speed * 3.6);
 
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld(); renderer.setRenderTarget(film.main); renderer.clear(); slope.backdrop(camera, film.main); renderer.render(scene, camera); film.finish();
   }
 
   return {
     show() {
       if (running) return;
-      running = true; prev = performance.now();
+      running = true; prev = performance.now(); settle = 0;
       reset(); S.mode = 'idle';
       ui.start.hidden = false; ui.over.hidden = true;
       container.classList.remove('ski-playing');
@@ -422,8 +392,9 @@ export function createSkiGame({ container, reduceMotion = false }) {
     },
     resize() {
       W = container.clientWidth || innerWidth; H = container.clientHeight || innerHeight;
-      renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix();
+      layout(); camera.aspect = W / H; camera.updateProjectionMatrix();
     },
+    ready: slope.all, get quality() { return q; },
     get playing() { return running && S.mode === 'play'; }
   };
 }
