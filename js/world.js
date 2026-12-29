@@ -161,6 +161,19 @@ export function createLake3D({ container, reduceMotion = false, initialPage = 'h
   /* ---------- the room: its own model, at the house's floor; the house shell steps aside while we are in it ---------- */
   const room = new THREE.Group(); room.position.set(HOUSE.x, 1.0, HOUSE.z); room.rotation.y = HOUSE.r; room.visible = false; scene.add(room); room.updateMatrixWorld(true); const R2W = (x, y, z) => room.localToWorld(new V3(x, y, z));
   let hero = null; const EYE = new V3(-1.10, 1.03, -.67);
+  const headTurn = new THREE.Matrix3(), turn = new THREE.Matrix4();
+  const gaze = new THREE.Euler(0, 0, 0, 'YXZ');
+  let tracking = false;
+  function followPointer(dt) {
+    // Ease back to the original pose before the camera flies into the eye.
+    const active = tracking && page === 'contact' && !trip && !reduceMotion;
+    const k = 1 - Math.exp(-9 * dt);
+    gaze.y = lerp(gaze.y, active ? (portrait() ? 0 : .35) + .55 * clamp(ptr.x, -1, 1) : 0, k);
+    gaze.x = lerp(gaze.x, active ? -.23 * clamp(ptr.y, -1, 1) : 0, k);
+    headTurn.setFromMatrix4(turn.makeRotationFromEuler(gaze));
+  }
+  document.documentElement.addEventListener('pointerleave', () => { tracking = false; });
+  addEventListener('blur', () => { tracking = false; });
   async function loadRoom() {
     const light = texture('room-light.webp'); const [g] = await Promise.all([model('room.glb'), light.ready]); const flat = c => patch(new THREE.MeshStandardMaterial({ color: c, roughness: .95 }), { light });
     const lamp = shader({ side: THREE.DoubleSide, vertexShader: 'varying vec3 w; varying vec2 q; void main(){ q = uv; vec4 p = modelMatrix * vec4(position, 1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }', fragmentShader: 'varying vec3 w; varying vec2 q; void main(){ float f = .95 + .05 * sin(uTime * 9. + w.x * 5.) * sin(uTime * 4.3); vec2 k = (q - vec2(.5, .42)) * vec2(1.5, 1.25); float g = (.55 + 2.0 * exp(-dot(k, k) * 5.)) * f; gl_FragColor = vec4(mix(vec3(1., .34, .08), vec3(1., .58, .22), clamp(g * .45, 0., 1.)) * g * 1.25, 1.); }' });
@@ -172,7 +185,47 @@ export function createLake3D({ container, reduceMotion = false, initialPage = 'h
     lay(tab, 'chinese_tea_table', 1.15, 0, -.55, .3, .72); lay(tea, 'tea_set_01', 1.17, .36, -.55, .5, 1); lay(st, 'katana_stand_01', 2.12, 0, -2.3, 0, 1.6); lay(kat, 'antique_katana_01', 2.0, .25, -2.29, 0, 1.05, { metalness: .85 }); kat.rotation.set(0, 0, Math.PI / 2 + .02);
     for (const [x, y, z, i] of [[-2.35, .55, -1.55, 2.6], [2.92, .5, -1.75, 1.9], [-2.7, .5, 1.6, 2.2], [-.35, 1.25, .75, .62]]) { const l = new THREE.PointLight(new THREE.Color(1, .58, .27), i, 9, 2); l.position.set(x, y, z); room.add(l); }
     const win = new THREE.DirectionalLight(new THREE.Color(.42, .56, 1), .55); win.position.copy(R2W(.6, 2.2, -4)); win.target.position.copy(R2W(-.4, .6, 0)); room.attach(win); room.attach(win.target);
-    try { hero = await model('samurai.glb'); const s = surface('samurai'), m = patch(new THREE.MeshStandardMaterial({ map: s.d, normalMap: s.n, roughnessMap: s.r, metalnessMap: s.r, metalness: 1, roughness: 1, normalMapType: THREE.ObjectSpaceNormalMap, aoMap: s.r }), { key: 'hero', vert: 'transformed += normal * .0022 * sin(uTime * 1.25) * smoothstep(.25, .6, position.y);' }); m.userData.env = 1.7; hero.traverse(q => { if (q.isMesh) q.material = m; }); hero.position.set(-1.12, .075, -.75); hero.rotation.y = .22; room.add(hero); await s.ready; } catch (e) { hero = null; }
+    try {
+      hero = await model('samurai.glb');
+      const s = surface('samurai');
+      const m = patch(new THREE.MeshStandardMaterial({
+        map: s.d, normalMap: s.n, roughnessMap: s.r, metalnessMap: s.r,
+        metalness: 1, roughness: 1, normalMapType: THREE.ObjectSpaceNormalMap, aoMap: s.r
+      }), {
+        key: 'hero',
+        vhead: 'uniform mat3 headTurn; uniform vec3 neck; varying float headWeight;',
+        head: 'uniform mat3 headTurn; varying float headWeight;',
+        vert: `
+          // Blend across the collar so the helmet and mask turn as one piece.
+          vec3 rel = position - neck;
+          headWeight = smoothstep(-.115, .085, rel.y);
+          transformed += (headTurn * rel - rel) * headWeight;
+          transformed += normal * .0022 * sin(uTime * 1.25) * smoothstep(.25, .6, position.y);
+        `
+      });
+      // Rotate the baked object-space normals before Three converts them to view space.
+      const compile = m.onBeforeCompile;
+      m.onBeforeCompile = shader => {
+        compile(shader);
+        const normals = THREE.ShaderChunk.normal_fragment_maps.replace(
+          'normalMatrix * normal', 'normalMatrix * mix(normal, headTurn * normal, headWeight)'
+        );
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', normals);
+      };
+      m.userData.env = 1.7;
+      hero.updateMatrixWorld(true);
+      hero.traverse(q => {
+        if (!q.isMesh) return;
+        // The GLB decoder stores a scale and offset on the mesh. Convert metres to its coordinates.
+        const neck = q.worldToLocal(new V3(0, .82, -.055));
+        m.userData.uniforms = { headTurn: { value: headTurn }, neck: { value: neck } };
+        q.material = m;
+      });
+      hero.position.set(-1.12, .075, -.75);
+      hero.rotation.y = .22;
+      room.add(hero);
+      await s.ready;
+    } catch (e) { hero = null; console.warn('Samurai unavailable:', e); }
     await Promise.all(w);
     // what the lacquer, gold and porcelain reflect: this room, with its lamps, photographed once from the samurai's seat
     const stage = new THREE.Scene(), box = new THREE.Group(), keep = [room.position.clone(), room.rotation.y, room.visible]; if (hero) hero.visible = false; room.position.set(1.12, -.75, .75); room.rotation.y = 0; room.visible = true; box.add(room); stage.add(box); const clip = U.uClipY.value; U.uClipY.value = -1e4; U.uUnder.value = 0;
@@ -257,7 +310,7 @@ export function createLake3D({ container, reduceMotion = false, initialPage = 'h
   function pick(x, y) { nd.set(x / W * 2 - 1, 1 - y / H * 2); ray.setFromCamera(nd, camera); const h = hot.filter(o => o.on === page).map(o => ({ o, d: ray.intersectObject(o.m, false)[0]?.distance ?? 1e9 })).sort((a, b) => a.d - b.d)[0]; return h && h.d < 1e9 ? h.o : null; }
   const wp = new V3(), plane = new THREE.Plane(new V3(0, 1, 0), 0); let lastDrop = 0, lastX = 0, lastY = 0;
   const onWater = (x, y, a) => { nd.set(x / W * 2 - 1, 1 - y / H * 2); ray.setFromCamera(nd, camera); if (ray.ray.intersectPlane(plane, wp) && wp.distanceTo(camera.position) < 40) drop(wp.x, wp.z, a); };
-  function onMove(e) { ptr.set(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2); if (e.pointerType === 'touch') return; const ui = onUI(e), h = !trip && !ui ? pick(e.clientX, e.clientY) : null; onHover(h ? h.label : '', e.clientX, e.clientY);
+  function onMove(e) { tracking = e.pointerType !== 'touch'; ptr.set(e.clientX / W * 2 - 1, 1 - e.clientY / H * 2); if (e.pointerType === 'touch') return; const ui = onUI(e), h = !trip && !ui ? pick(e.clientX, e.clientY) : null; onHover(h ? h.label : '', e.clientX, e.clientY);
     if (page === 'home' && !trip && !ui && !h && time - lastDrop > .11 && Math.hypot(e.clientX - lastX, e.clientY - lastY) > 14) { lastDrop = time; lastX = e.clientX; lastY = e.clientY; onWater(e.clientX, e.clientY, .055); } }
   function onClick(e) { if (trip || onUI(e) || lost) return; const h = pick(e.clientX, e.clientY); if (h) { onHover('', 0, 0); onNavigate(h.to); return; } if (page === 'home') onWater(e.clientX, e.clientY, .20); }
   addEventListener('pointermove', onMove, { passive: true }); addEventListener('click', onClick);
@@ -279,6 +332,7 @@ export function createLake3D({ container, reduceMotion = false, initialPage = 'h
     camera.fov = cam.fov; camera.lookAt(cam.target); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     const under = cp.y < 0, inside = cam.zone === 'room' && !!room.children.length, high = smooth(24, 120, cp.y) * (page === 'ski' || (trip && trip.from === 'ski') ? 0 : 1);
     U.uSkyRot.value = SKYROT; U.uUnder.value = under ? 1 : 0; U.uNight.value = clouds ? high : 0; skyMat.uniforms.under.value = under ? 1 : 0; const lake0 = cp.y < 190 || high < .99;
+    if (inside && hero) followPointer(dt);
     house.visible = !inside; near.visible = !under && !inside && cp.y < 30; room.visible = inside; if (deep) { deep.visible = under || (cp.y < 1.2 && !inside); if (deep.visible) deep.userData.tick(time); } lampA.visible = lampB.visible = true; sun.intensity = under || inside ? 0 : 1.5; if (halos) halos.visible = !under; if (woods) woods.visible = !under && U.uNight.value < .97; if (landLod) landLod.m.visible = !under; for (const o of dry) o.visible = !under;
     if (landLod) landLod.m.material.uniforms.night.value = U.uNight.value; if (lanterns && cp.y < 60 && !under) lanterns(time); if (clouds) { clouds.moon.visible = high > .01; if (high > .01) clouds.place(camera); }
     const o = film.out.uniforms; o.veil.value = veilNow.v; o.expo.value = under ? 2.35 : lerp(1, 1.25, U.uNight.value); o.wob.value = under ? .35 : 0; o.vig.value = under ? .42 : .30; if (under) o.bloom.value = .16; else o.bloom.value = .11;

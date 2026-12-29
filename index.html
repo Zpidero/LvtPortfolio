@@ -91,45 +91,45 @@
           <h2 class="title">Selected work</h2>
           <h3 class="group">Personal projects</h3>
           <ul class="works">
-          <li><a class="work" href="https://github.com/Zpidero/InazumaEleven_API" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="api" data-site="https://inazumaeleven-api.vercel.app/docs" data-label="API docs" href="https://github.com/Zpidero/InazumaEleven_API" target="_blank" rel="noopener">
             <h4>Inazuma Eleven VR API</h4>
             <p>A REST API built with FastAPI. Structured data about the players, teams, elements, positions and stats of Inazuma Eleven: Victory Road.</p>
             <span class="work-tech">Python, FastAPI, Docker</span>
           </a></li>
-          <li><a class="work" href="https://github.com/Zpidero/ProjecteWeb" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="draft" href="https://github.com/Zpidero/ProjecteWeb" target="_blank" rel="noopener">
             <h4>ProjecteWeb, a FUTDraft simulator</h4>
-            <p>A web team builder set in the Inazuma Eleven universe. Draft players across seasons and try different strategies.</p>
+            <p>A web team builder set in the Inazuma Eleven universe. Choose a formation, draft players by position and save your lineup.</p>
             <span class="work-tech">Python, Django, JavaScript</span>
           </a></li>
-          <li><a class="work" href="https://github.com/Zpidero/Inazuma-Eleven-Discord-Bot-InaBot-" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="bot" href="https://github.com/Zpidero/Inazuma-Eleven-Discord-Bot-InaBot-" target="_blank" rel="noopener">
             <h4>InaBot for Discord</h4>
-            <p>A Discord bot for the Inazuma Eleven franchise. Look up characters, teams and techniques without leaving the chat.</p>
+            <p>Claim an Inazuma Eleven player card with /claim and compare stats with your collection in Discord.</p>
             <span class="work-tech">Python, Discord API</span>
           </a></li>
-          <li><a class="work" href="https://github.com/TralaleritosTralalas/SoftwareProject" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="stream" data-site="https://softwareproject-web-latest.onrender.com/" href="https://github.com/TralaleritosTralalas/SoftwareProject" target="_blank" rel="noopener">
             <h4>StreamSync</h4>
-            <p>A platform that brings several streaming services together in one place, so they are easier to manage and browse.</p>
-            <span class="work-tech">Python, university project</span>
+            <p>Browse films and series across streaming services, track what you’ve watched and build personal watchlists.</p>
+            <span class="work-tech">Python, Django, Docker</span>
           </a></li>
           </ul>
           <h3 class="group">Hackathons and game jams</h3>
           <ul class="works">
-          <li><a class="work" href="https://github.com/NatalyJaya/JetFlow" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="jet" data-site="https://devpost.com/software/jetflow" data-label="Devpost" href="https://github.com/NatalyJaya/JetFlow" target="_blank" rel="noopener">
             <h4>JetFlow</h4>
             <p>An IntelliJ plugin that brings CI/CD into the IDE: it generates GitHub Actions workflows, deploys and rolls back Render services, and bundles project context for LLMs.</p>
             <span class="work-tech">Kotlin, HackUPC 2026</span>
           </a></li>
-          <li><a class="work" href="https://github.com/Zpidero/Voyagers-Choice" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="voyage" data-site="https://devpost.com/software/voyager-s-choice" data-label="Devpost" href="https://github.com/Zpidero/Voyagers-Choice" target="_blank" rel="noopener">
             <h4>Voyager's Choice</h4>
-            <p>Helps groups of friends living abroad agree on a place to travel to together.</p>
+            <p>Friends enter their budgets and travel preferences, then vote on suggested itineraries.</p>
             <span class="work-tech">Python, HackUPC 2025</span>
           </a></li>
-          <li><a class="work" href="https://github.com/lauraharoescoi/GameJam_2024" target="_blank" rel="noopener">
-            <h4>GameJam 2024</h4>
+          <li><a class="work" data-demo="game" data-site="https://kanki-projects.itch.io/operaci-gravit" data-label="View on itch.io" href="https://github.com/lauraharoescoi/GameJam_2024" target="_blank" rel="noopener">
+            <h4>Operació: Gravitar</h4>
             <p>A 360º game that mixes resource management, tower defense and space invaders, made in 48 hours at the Lleida LAN Party Game Jam.</p>
             <span class="work-tech">Unity, C#, Game Jam 2024</span>
           </a></li>
-          <li><a class="work" href="https://github.com/Zpidero/translator-UAB" target="_blank" rel="noopener">
+          <li><a class="work" data-demo="translate" data-site="https://pypi.org/project/translator-uabthehack/" data-label="View on PyPI" href="https://github.com/Zpidero/translator-UAB" target="_blank" rel="noopener">
             <h4>Translator UAB</h4>
             <p>A pip library that translates the variables and comments of Python code from one language to another. Supports 50+ languages.</p>
             <span class="work-tech">Python, UABTheHack</span>
@@ -224,6 +224,31 @@
   </section>
   </main>
 
+  <dialog id="project" aria-labelledby="projectTitle" aria-describedby="projectDescription">
+    <article>
+      <header>
+        <span id="projectTech"></span>
+        <button type="button" aria-label="Close project" autofocus>×</button>
+      </header>
+      <h2 id="projectTitle"></h2>
+      <p id="projectDescription"></p>
+      <section class="demo" aria-label="Project walkthrough">
+        <div class="demo-top"><span id="demoKind"></span><span id="demoCount"></span></div>
+        <figure id="demoStage" aria-live="polite" aria-atomic="true"></figure>
+        <div id="demoActions">
+          <button type="button" aria-label="Previous step">←</button>
+          <button type="button" id="demoPlay">Play</button>
+          <button type="button" aria-label="Next step">→</button>
+          <div id="demoTrack" aria-hidden="true"></div>
+        </div>
+      </section>
+      <footer>
+        <a id="projectCode" target="_blank" rel="noopener">GitHub</a>
+        <a id="projectSite" target="_blank" rel="noopener" hidden></a>
+      </footer>
+    </article>
+  </dialog>
+  <script src="js/projects.js"></script>
   <p id="tip" aria-hidden="true"></p>
   <script src="js/cursor.js"></script>
   <script src="js/main.js"></script>

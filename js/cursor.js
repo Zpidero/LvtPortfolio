@@ -32,6 +32,9 @@
     if (document.body.classList.contains('loading')) return;                         // the system cursor while the page is still busy
     x = e.clientX; y = e.clientY;
     if (!live) { live = true; if (!box.isConnected) document.body.append(box); rx = x; ry = y; for (const a of ash) { a.x = x; a.y = y; } root.classList.add('has-cursor'); }
+    // Keep the ember above the native dialog's backdrop, even on the first mouse move.
+    const host = document.querySelector('dialog[open]') || document.body;
+    if (box.parentElement !== host) host.append(box);
     at(spark, x, y); show(true); const t = e.target; box.classList.toggle('hot', !!(t.closest && t.closest(HOT))); wake();
   }
   addEventListener('pointermove', move, { passive: true });

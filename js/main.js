@@ -99,8 +99,10 @@
   }
   for (const p of Object.keys(scrollers)) scrollers[p].addEventListener('scroll', () => onScroll(p), { passive: true });
 
+  const project = $('#project');
   let wheelAcc = 0, wheelTimer = 0, lastNavAt = 0;
   addEventListener('wheel', e => {
+    if (project.open) return;
     const now = performance.now(), p = state.page;
     if (state.busy || e.ctrlKey || now - lastNavAt < 1100) return;
     const ok = p === 'home'
@@ -117,6 +119,7 @@
 
   let touch = null;
   addEventListener('touchstart', e => {
+    if (project.open) return;
     touch = e.touches.length > 1 ? null : { y: e.touches[0].clientY, x: e.touches[0].clientX, top: scrollers.projects.scrollTop, bottom: atBottom(scrollers.about) };
   }, { passive: true });
   addEventListener('touchend', e => {
@@ -130,6 +133,7 @@
   }, { passive: true });
 
   addEventListener('keydown', e => {
+    if (project.open) return;
     const p = state.page;
     if (e.key === 'Escape' && p !== 'home') navigate('home');
     else if (p === 'home' && (e.key === 'ArrowDown' || e.key === 'PageDown')) navigate('projects');
@@ -278,9 +282,6 @@
   /* ---------- Titles: the cursor is a blade ----------
      Every letter the cursor passes through is cut along the exact line the cursor travelled:
      the two halves slide apart along the cut, hold for a moment, then join back together. */
-  const lastPtr = { x: 0, y: 0, t: 0 };
-  addEventListener('pointermove', e => { lastPtr.px = lastPtr.x; lastPtr.py = lastPtr.y; lastPtr.x = e.clientX; lastPtr.y = e.clientY; lastPtr.t = performance.now(); }, { passive: true });
-
   function splitLetters(host) {
     const walk = node => {
       [...node.childNodes].forEach(ch => {
@@ -294,7 +295,9 @@
             for (const c of part) {
               const l = document.createElement('span');
               l.className = 'ch';
-              l.innerHTML = `<span class="ch-base">${c}</span><span class="ch-half ch-a">${c}</span><span class="ch-half ch-b">${c}</span><span class="ch-blade"></span>`;
+              l.innerHTML = '<span class="ch-base"></span><span class="ch-half ch-a" aria-hidden="true"></span><span class="ch-half ch-b" aria-hidden="true"></span><span class="ch-blade"></span>';
+              l.firstChild.textContent = c;
+              for (const half of l.querySelectorAll('.ch-half')) half.dataset.glyph = c;
               word.appendChild(l);
             }
             frag.appendChild(word);
@@ -343,19 +346,40 @@
   }
 
   function bladeTitles() {
-    $$('.name, .section-title, .scroll-content h2').forEach(host => {
-      if (!host.getAttribute('aria-label')) host.setAttribute('aria-label', host.textContent.replace(/\s+/g, ' ').trim());
-      [...host.childNodes].forEach(n => { if (n.nodeType === 1) n.setAttribute('aria-hidden', 'true'); });
+    if (reduceMotion) return;
+    function prepare(host) {
       splitLetters(host);
       host.classList.add('bladeable');
-      if (reduceMotion) return;
-      host.addEventListener('pointermove', e => {
-        const l = e.target.closest('.ch');
-        if (!l || !host.contains(l)) return;
-        const dx = e.clientX - (lastPtr.px ?? e.clientX), dy = e.clientY - (lastPtr.py ?? e.clientY);
-        cutLetter(l, e.clientX, e.clientY, dx, dy);
-      });
+    }
+    $$('main :is(h1,h2,h3,h4)').forEach(prepare);
+    // Each new project replaces the heading with plain text.
+    project.addEventListener('beforetoggle', e => {
+      if (e.newState === 'open') prepare($('#projectTitle'));
     });
+
+    let previous;
+    addEventListener('pointermove', e => {
+      const start = previous;
+      previous = e;
+      if (e.pointerType === 'touch') return;
+      const host = e.target.closest('.bladeable');
+      if (!host) return;
+      const recent = start && start.pointerId === e.pointerId && e.timeStamp - start.timeStamp < 100;
+      const dx = recent ? e.clientX - start.clientX : 0;
+      const dy = recent ? e.clientY - start.clientY : 0;
+      const hit = e.target.closest('.ch');
+      if (hit) cutLetter(hit, e.clientX, e.clientY, dx, dy);
+
+      // A quick swipe can cross several glyphs between pointer events.
+      const distance = Math.hypot(dx, dy);
+      if (distance < 7) return;
+      const steps = Math.min(32, Math.ceil(distance / 5));
+      for (let i = 1; i < steps; i++) {
+        const x = e.clientX - dx * i / steps, y = e.clientY - dy * i / steps;
+        const letter = document.elementFromPoint(x, y)?.closest('.ch');
+        if (letter && host.contains(letter)) cutLetter(letter, x, y, dx, dy);
+      }
+    }, { passive: true });
   }
 
   /* ---------- start ---------- */
